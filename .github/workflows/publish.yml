@@ -3,7 +3,7 @@
 name: publish
 on:
   push:
-    branches: ['upload/**']
+    branches: ['upload/**', 'try/**'] # try/ only checks, without a release
 permissions:
   contents: write
 jobs:
@@ -57,6 +57,7 @@ jobs:
           Must (-not (Test-Path $dir)) 'uninstalled'
           Must (Test-Path "$env:APPDATA\TYTLO\recent.json") 'settings kept after uninstalling'
       - name: Release
+        if: startsWith(github.ref_name, 'upload/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
