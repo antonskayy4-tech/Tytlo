@@ -45,6 +45,7 @@ jobs:
           Must (Test-Path "$([Environment]::GetFolderPath('Desktop'))\TYTLO.lnk") 'shortcut'
           for ($i = 0; $i -lt 60 -and -not (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO'); $i++) { Start-Sleep 1 }
           Must (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO') 'program restarted by itself and shows its window'
+          Get-ChildItem "$env:APPDATA\TYTLO", $keep -ErrorAction SilentlyContinue | Select-Object FullName | Out-String | Write-Host
           Must (Test-Path "$env:APPDATA\TYTLO\recent.json") 'settings moved'
           # An update arrives while the program is still closing.
           $p = Start-Process $env:EXE -ArgumentList '/S' -PassThru; Start-Sleep 4
