@@ -1,0 +1,22 @@
+// Starts the connector the way Claude Code does and speaks to the running program through it.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+const [exe, script, data] = process.argv.slice(2);
+const p = spawn(exe, [script], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', TYTLO_DATA: data }, stdio: ['pipe', 'pipe', 'inherit'] });
+const waiting = new Map(); let rest = '', id = 0;
+p.stdout.on('data', d => { rest += d; for (let i; (i = rest.indexOf('\n')) >= 0;) { const m = JSON.parse(rest.slice(0, i)); rest = rest.slice(i + 1); waiting.get(m.id)?.(m); } });
+const ask = (method, params) => new Promise(ok => { waiting.set(++id, ok); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+const fail = t => { console.error('failed:', t); p.kill(); process.exit(1); };
+setTimeout(() => fail('timeout'), 60000);
+const hello = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check', version: '1' } });
+if (hello.result?.serverInfo?.name !== 'tytlo') fail(JSON.stringify(hello));
+p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+if ((await ask('tools/list', {})).result.tools.length < 10) fail('tools');
+const r = await ask('tools/call', { name: 'font_info', arguments: {} });
+if (!/there is no font in it/.test(r.result?.content?.[0]?.text)) fail(JSON.stringify(r));
+const gone = new Promise(ok => p.on('exit', ok));
+fs.writeFileSync(path.join(data, 'assistant-stop'), '1');
+await gone;
+console.log('connector works');
+process.exit(0);
