@@ -1,2 +1,5 @@
-# Tytlo
-TYTLO installers
+# TYTLO
+
+Редактор шрифтів для Windows. Тут лежать лише інсталятори: [завантажити останню версію](https://github.com/antonskayy4-tech/tytlo/releases/latest).
+
+Програма сама повідомляє про нові версії. Windows може показати попередження SmartScreen, бо інсталятор ще не має цифрового підпису.

@@ -1,0 +1,67 @@
+# Publishes a version. The branch upload/<version> holds latest.json and the installer cut into parts,
+# because GitHub refuses files over 100 MB. The installer is tried out on a clean Windows first.
+name: publish
+on:
+  push:
+    branches: ['upload/**']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join and compare with the description
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $d = Get-Content latest.json -Raw | ConvertFrom-Json
+          if ($d.version -notmatch '^\d+\.\d+\.\d+$') { throw 'bad version' }
+          $exe = Join-Path $env:RUNNER_TEMP "TYTLO-Setup-$($d.version).exe"
+          $out = [IO.File]::Create($exe)
+          Get-ChildItem part.* | Sort-Object Name | ForEach-Object { $b = [IO.File]::ReadAllBytes($_.FullName); $out.Write($b, 0, $b.Length) }
+          $out.Close()
+          if ((Get-Item $exe).Length -ne $d.size) { throw 'size differs' }
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() -ne $d.sha256) { throw 'hash differs' }
+          "VERSION=$($d.version)" >> $env:GITHUB_ENV
+          "EXE=$exe" >> $env:GITHUB_ENV
+      - name: Install over the old program, start, uninstall
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Must($ok, $what) { if (-not $ok) { throw "failed: $what" }; "ok   $what" }
+          $old = "$env:LOCALAPPDATA\Programs\Litera"; $dir = "$env:LOCALAPPDATA\Programs\TYTLO"; $keep = "$env:APPDATA\Litera"
+          New-Item -ItemType Directory -Force $old, $keep | Out-Null
+          Set-Content "$old\Litera.exe" 'old'; Set-Content "$keep\recent.json" '[]'
+          New-Item -Force 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Litera' | Out-Null
+          $p = Start-Process $env:EXE -ArgumentList '/S', '/RESTART' -PassThru; Must ($p.WaitForExit(240000) -and $p.ExitCode -eq 0) 'silent installation'
+          Must (Test-Path "$dir\TYTLO.exe") 'program is in place'
+          Must ((Get-Item "$dir\TYTLO.exe").VersionInfo.FileVersion.StartsWith($env:VERSION)) 'version'
+          Must (-not (Test-Path $old)) 'old program removed'
+          Must (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Litera')) 'old entry removed'
+          Must ((Get-ItemProperty 'HKCU:\Software\Classes\.litera').'(default)' -eq 'TYTLO.Project') 'old projects open'
+          Must ((Get-ItemProperty 'HKCU:\Software\Classes\.tytlo').'(default)' -eq 'TYTLO.Project') 'new projects open'
+          Must (Test-Path "$([Environment]::GetFolderPath('Desktop'))\TYTLO.lnk") 'shortcut'
+          for ($i = 0; $i -lt 60 -and -not (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO'); $i++) { Start-Sleep 1 }
+          Must (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO') 'program restarted by itself and shows its window'
+          Must (Test-Path "$env:APPDATA\TYTLO\recent.json") 'settings moved'
+          # An update arrives while the program is still closing.
+          $p = Start-Process $env:EXE -ArgumentList '/S' -PassThru; Start-Sleep 4
+          Must (-not $p.HasExited) 'installer waits for the running program'
+          Get-Process TYTLO | Stop-Process -Force
+          Must ($p.WaitForExit(240000) -and $p.ExitCode -eq 0) 'update after closing'
+          Must (Test-Path "$dir\resources\app.asar") 'updated program is whole'
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+          Must (-not (Test-Path $dir)) 'uninstalled'
+          Must (Test-Path "$env:APPDATA\TYTLO\recent.json") 'settings kept after uninstalling'
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          (Get-Content latest.json -Raw | ConvertFrom-Json).notes | Set-Content notes.md
+          gh release create "v$env:VERSION" $env:EXE latest.json --repo $env:GITHUB_REPOSITORY --target main --title "TYTLO $env:VERSION" --notes-file notes.md --latest
+          if ($LASTEXITCODE) { throw 'release failed' }
+          git push origin --delete $env:GITHUB_REF_NAME
