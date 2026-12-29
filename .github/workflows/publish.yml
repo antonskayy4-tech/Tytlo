@@ -45,11 +45,12 @@ jobs:
           Must (Test-Path "$([Environment]::GetFolderPath('Desktop'))\TYTLO.lnk") 'shortcut'
           for ($i = 0; $i -lt 60 -and -not (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO'); $i++) { Start-Sleep 1 }
           Must (Get-Process TYTLO -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -eq 'TYTLO') 'program restarted by itself and shows its window'
-          Start-Sleep 6
+          $z = Start-Process "$dir\TYTLO.exe" -ArgumentList "--user-data-dir=$env:RUNNER_TEMP\look", 'C:\Windows\Fonts\georgia.ttf' -PassThru; Start-Sleep 30
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object Drawing.Bitmap $b.Width, $b.Height
           [Drawing.Graphics]::FromImage($m).CopyFromScreen(0, 0, 0, 0, $m.Size); $f = "$env:RUNNER_TEMP\s.png"; $m.Save($f)
           "SHOT" + [Convert]::ToBase64String([IO.File]::ReadAllBytes($f)) + "END" | Write-Host
+          Stop-Process -Id $z.Id -Force
           Get-ChildItem "$env:APPDATA\TYTLO", $keep -ErrorAction SilentlyContinue | Select-Object FullName | Out-String | Write-Host
           Must (Test-Path "$env:APPDATA\TYTLO\recent.json") 'settings moved'
           # The way in for an assistant: the connector runs on the program itself and reaches it through the pipe.
